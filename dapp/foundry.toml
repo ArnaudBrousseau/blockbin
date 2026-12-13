@@ -1,0 +1,23 @@
+[profile.default]
+src = "contracts"
+test = "test"
+script = "script"
+out = "out"
+cache_path = "cache"
+libs = ["lib"]
+optimizer = true
+optimizer_runs = 200
+
+# The mainnet deployment (0x73a0adfd90400d0aa4f0d125fdb9f24c3c5b68fd) was
+# compiled by truffle 3.4.9: solc 0.4.15, optimizer on, 200 runs. Pinning the
+# same settings keeps the build byte-for-byte reproducible; this is checked by
+# test_BytecodeMatchesMainnet. Tests and scripts use a modern compiler and talk
+# to the contract through an interface.
+[[profile.default.compilation_restrictions]]
+paths = "contracts/Blockbin.sol"
+version = "=0.4.15"
+
+[rpc_endpoints]
+mainnet = "${MAINNET_RPC_URL}"
+sepolia = "${SEPOLIA_RPC_URL}"
+local = "http://127.0.0.1:8545"
