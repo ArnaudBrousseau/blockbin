@@ -1,6 +1,34 @@
-#!/bin/bash
-echo 'building webapp for production...'
-npm run --prefix webapp build
-echo 'rsyncing to VPS...'
-rsync -avzhr --delete webapp/build/ x61@vps363138.ovh.net:/home/x61/sites/blockbin/
-echo '...Done! Head to blockbin.io to check the result.'
+#!/usr/bin/env bash
+# Builds the webapp and uploads it to the VPS behind blockbin.io.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+HOST="x61@vps363138.ovh.net"
+DEST="/home/x61/sites/blockbin/"
+
+if [ -n "$(git status --porcelain)" ]; then
+  echo "Warning: you have uncommitted changes; they will be deployed." >&2
+  read -r -p "Continue? [y/N] " answer
+  [ "$answer" = "y" ] || exit 1
+fi
+
+echo 'Installing dependencies and running tests...'
+npm ci --prefix webapp --ignore-scripts
+npm test --prefix webapp
+
+echo 'Building webapp for production...'
+rm -rf webapp/build
+npm run build --prefix webapp
+
+# Never rsync --delete from an empty or broken build: it would wipe the site.
+test -f webapp/build/index.html
+
+# The server's main nginx.conf includes $DEST/nginx.conf, so it must ship with
+# every deploy (otherwise --delete removes it and nginx can no longer reload).
+cp webapp/nginx.conf webapp/build/nginx.conf
+
+echo "Uploading to $HOST:$DEST..."
+rsync -avzh --delete webapp/build/ "$HOST:$DEST"
+
+echo '...Done! Head to https://blockbin.io to check the result.'
