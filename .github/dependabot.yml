@@ -1,0 +1,29 @@
+# Version updates. Security updates are separate: enable "Dependabot alerts" and
+# "Dependabot security updates" in the repository's Settings > Advanced Security.
+#
+# The cooldown skips releases younger than 14 days, so a compromised release
+# is likely to be caught and pulled before it is proposed here. It does not
+# delay security updates.
+#
+# dapp/lib/forge-std (a git submodule) is not listed: Dependabot would move it
+# to the latest commit on its branch rather than to a release tag. Bump it by
+# hand with `forge install foundry-rs/forge-std@<tag>` from dapp/.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /webapp
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 14
+    groups:
+      # One PR for all minor/patch bumps; major bumps get their own PRs.
+      webapp-minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 14

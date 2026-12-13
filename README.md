@@ -1,4 +1,4 @@
-# Blockbin [![Build Status](https://travis-ci.org/ArnaudBrousseau/blockbin.svg?branch=master)](https://travis-ci.org/ArnaudBrousseau/blockbin)
+# Blockbin [![CI](https://github.com/ArnaudBrousseau/blockbin/actions/workflows/ci.yml/badge.svg)](https://github.com/ArnaudBrousseau/blockbin/actions/workflows/ci.yml)
 
 * *Blockbin*: a website to let anybody store content in the Ethereum blockchain. It's a Paste*bin*-like app hosted on the Ethereum *block*chain. Hence "blockbin".
 * *Cube*: a blob stored via Blockbin on the Ethereum blockchain
@@ -9,41 +9,42 @@
 
 ### Requirements
 
-Before you start, make sure you have the following:
+* Node 22.12+ (the repo's `.nvmrc` pins the version: run `nvm use`)
+* [Foundry](https://getfoundry.sh/) (`brew install foundry`) for the smart contract
+* On Apple Silicon Macs: Rosetta (`softwareupdate --install-rosetta --agree-to-license`).
+  The contract is pinned to solc 0.4.15, which only ships as an Intel binary.
 
-* npm: tested with `npm` version 5.10.0
-* node: tested with v8.6.0
-* platform: tested on MacOSX High Sierra, but as long as you can install
-  node/npm on your platform you should be set
+### Smart contract development
 
-### Smart Contract Development
-
-To install the dapp dependencies:
-
-    $ npm install --prefix=dapp
-
-To run your own blockchain locally (and more importantly: to setup an account with some ether to be able to perform transactions):
-
-* Download [Metamask](https://metamask.io/)
-* (one-time only): `cd dapp && node_modules/.bin/testrpc`, then create a Metamask account while pointing at this network ("Localhost 8545").
-* (one-time only): in Metamask, click on "..." next to your account, then "Export Private Key". Save it somewhere!
-* (one-time only): shut down your private network
-* Run `npm run ethereum --prefix=dapp`. This should prompt you for your private key and will start the network with your account provisioned with 300 ETH, enough to perform loads of transactions!
-
-To compile and deploy the Blockbin contract onto your local blockchain:
-
-    $ npm run deploy --prefix=dapp
-
-To interact and test some contract functions manually:
+The contract lives in `dapp/contracts/Blockbin.sol`. It is compiled with solc
+0.4.15 and the optimizer on (the exact settings of the mainnet deployment, see
+`dapp/foundry.toml`; `forge test` checks the bytecode still matches);
+tests are written in modern Solidity and talk to it through
+`dapp/contracts/IBlockbin.sol`.
 
     $ cd dapp
-    $ ./node_modules/.bin/truffle console
-    truffle(development)> bb = Blockbin.deployed()
-    truffle(development)> bb.then(function(instance) { instance.dumpCube('oh hai there');})
+    $ forge build
+    $ forge test
+
+To run a local chain and point the webapp at it:
+
+    $ anvil                          # in its own terminal; prints funded test accounts
+    $ ./dapp/script/deploy-local.sh  # deploys Blockbin, writes webapp/.env.development.local
+    $ npm start --prefix=webapp
+
+In MetaMask, add a network with RPC URL `http://127.0.0.1:8545` and chain ID
+`31337`, then import one of the private keys anvil printed. Delete
+`webapp/.env.development.local` to point the dev server back at mainnet.
+
+To call the contract by hand:
+
+    $ cast call <address> "readCube(bytes32)(bytes)" <hash> --rpc-url local
+    $ cast send <address> "dumpCube(bytes,bytes32)" 0x6f6820686169 $(cast keccak 0x6f6820686169) \
+        --rpc-url local --unlocked --from 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266
 
 ### Webapp development
 
-The webapp code lives in `blockbin/`. We use React, so any general React tips
+The webapp code lives in `webapp/`. We use React, so any general React tips
 should apply here as well.
 
 To install the webapp dependencies:
@@ -56,27 +57,55 @@ To run a local version of the webapp:
 
 To debug problems with the production bundle:
 
-    $ npm run-script build --prefix=webapp
-    $ cd webapp
-    $ ./node_modules/.bin/serve -s build
+    $ npm run build --prefix=webapp
+    $ npm run preview --prefix=webapp
+
+The webapp is built with [Vite](https://vite.dev/) and talks to the contract
+with [viem](https://viem.sh/). Configuration lives in `webapp/.env`.
 
 ---
 
 ## Testing
 
-To test the dapp:
+    $ cd dapp && forge test
+    $ npm test --prefix=webapp
 
-    $ npm run ethereum --prefix=dapp
-    # In another shell:
-    $ npm run test --prefix=dapp
-
-To test the webapp:
-
-    $ npm run test --prefix=webapp
+Both run in GitHub Actions on every push and pull request (`.github/workflows/ci.yml`).
 
 ---
 
-## Deploying
+## Deployments
+
+| Network | Address | Status |
+| --- | --- | --- |
+| Mainnet | [`0x73a0adfd90400d0aa4f0d125fdb9f24c3c5b68fd`](https://etherscan.io/address/0x73a0adfd90400d0aa4f0d125fdb9f24c3c5b68fd) | Live, used by blockbin.io |
+| Ropsten | `0x7bacaef78caa4ba6a6f9d1c6ee313e00db135a4d` | Ropsten was shut down in 2022 |
+
+The mainnet admin (allowed to call `forceEmpty`) is
+`0x648d3d0438b1e4c7eb641f67e38ca86cf975ca8e`.
+
+To check that `Blockbin.sol` in this repo is exactly what runs on mainnet
+(ignoring the trailing metadata hash, which depends on file paths):
+
+    $ cd dapp
+    $ export MAINNET_RPC_URL=<any mainnet JSON-RPC endpoint>
+    $ strip() { sed -E 's/a165627a7a72305820[0-9a-f]{64}0029$//'; }
+    $ diff <(forge inspect Blockbin deployedBytecode | strip) \
+           <(cast code 0x73a0adfd90400d0aa4f0d125fdb9f24c3c5b68fd --rpc-url mainnet | strip) \
+        && echo "bytecode matches"
+
+### Admin key
+
+Keep the admin key in Foundry's encrypted keystore rather than in a plaintext
+`.env` file:
+
+    $ cast wallet import blockbin-admin --interactive   # paste the private key
+    $ cast wallet address --account blockbin-admin       # should print the admin address above
+
+Admin operations then prompt for the keystore password:
+
+    $ cast send 0x73a0adfd90400d0aa4f0d125fdb9f24c3c5b68fd "forceEmpty(bytes32)" <hash> \
+        --account blockbin-admin --rpc-url mainnet
 
 ### Webapp
 
@@ -84,26 +113,13 @@ Run `./bin/deploy-webapp`
 
 ### Smart contract
 
-To deploy the contract to the Ropsten test network:
-
-* Create an Infura account
-* Create a Metamask account if you don't have one already
-* Provision your Ropsten network account with Ether. The easiest is to request 1 ETH from http://faucet.ropsten.be:3001/
-* Create a `dapp/.env` file with `METAMASK_DEN_MNEMONIC` set to your Metamask den mnemonic and `INFURA_ACCESS_TOKEN` set to your Infura access token. This file is used by `dapp/truffle.js`
-
-Once the above is done:
+The deployed contract is immutable, so there is normally no reason to redeploy.
+To deploy a new instance (try Sepolia first, with `SEPOLIA_RPC_URL` set):
 
     $ cd dapp
-    $ ./node_modules/.bin/truffle migrate --reset --network ropsten
+    $ forge create contracts/Blockbin.sol:Blockbin --account blockbin-admin --rpc-url sepolia --broadcast
 
-To deploy the contract to *Mainnet*, try deploying it to Ropsten first to minimize the chances of mistakes (see above). Once you've done that, provision your Mainnet account with Ether. The easiest is to send yourself some Ether via Coinbase. Then, when you're ready:
-
-    $ cd dapp
-    $ ./node_modules/.bin/truffle migrate --reset --network mainnet
-
-Congratulations, you've just spent some real money!
-
-Note: if the migration fails for some reason, you can retry but _omit the `--reset` flag_! Otherwise you'll spent useless money to perform the already-confirmed steps once again.
+Then update `REACT_APP_CONTRACT_ADDRESS` and `REACT_APP_CONTRACT_NETWORK` in `webapp/.env`.
 
 ---
 
